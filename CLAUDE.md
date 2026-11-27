@@ -117,7 +117,8 @@ to the Pinned section, so a correct pin can be hidden. Compare data, not the scr
 2. **Write the target account** (`sync_starred_list`, after step 1.6): computes the list from
    `isStarred`, then writes it to all three stores — config (JSON rewrite as before),
    localStorage (`sync_local_storage_pins`) and IndexedDB (`sync_idb_pins`). `pinnedOrder` is
-   append-only. Summary item: `pin-list N`.
+   append-only here. Summary item: `pin-list N`. The order itself is carried by `sync_sidebar`
+   (see "Sidebar carry on a switch").
 
 LevelDB writes (`ls_append_batch`): one WriteBatch appended to the newest `*.log`, sequence =
 max(every record seq, MANIFEST last sequence) + 1, 32 KiB block framing, masked CRC32C, under an
@@ -256,6 +257,7 @@ incoming account the outgoing account's:
 |---|---|---|
 | Custom groups (P0–P3) and their `code:local_*` assignments | `dframe-store` → `state.customGroupsByScope[<account>/<org>]`; local slice `dframe-group-scopes` (localStorage and config) | yes, wire keys `customGroups*` |
 | Nav entries at the top left | `dframe-store` → `state.navPinnedIds`, `navPinV` | yes, in `eAt` |
+| Order of the Pinned section | `dframe-store` → `state.pinnedOrder` | yes, first entry of the same wire-key list as `navPinnedIds` (`rIt` in Claude's `ion-dist.asar`, read 2026-11-27) |
 | Order of the sidebar sections (Pinned, custom groups, Routines, Sessions) | `dframe-store` → `state.codeSidebarByScope[<account>/<org>].sections` (array order and each `order`) | yes, wire key `sidebarSections` |
 | Where routines sit (`inline` or `section`) | `dframe-store` → `state.routinesSidebarPlacement` | yes, in `eAt` |
 | Each section open or collapsed | same `sections`, each `collapsed` | no, see the correction under "Sidebar view" |
@@ -320,6 +322,14 @@ Rules:
 - Display settings and prefs: the outgoing value wins, including "not set" (coming from an account without an
   activity filter removes the incoming account's filter). Owner's choice, 2026-11-20 (decision page 2-A).
 - Routines placement: copied only when the outgoing value is `inline` or `section` (`Zh`).
+- Pin order (added 2026-11-27, after the owner saw RAS list the same pins in a different order than
+  Personal): the incoming `pinnedOrder` becomes the outgoing one, and entries only the incoming account
+  has are inserted after their previous neighbour, the way the app's own merge (`Fn`) does. Which sessions
+  are pinned still comes from #1 in "Sidebar pins"; the hydration path that restores the order from
+  `dframe-local-slice` only runs when the store has no local pins, so that copy is left to the app.
+  The first switch back after a carry usually writes once more (the other account's extra entries), then
+  nothing. Tested with unit tests and `tools/simulate-switch --to RASA --round-trip`; not yet confirmed on
+  a real switch.
 - Nothing is written when the incoming account already matches. Summary item `sidebar-synced N`; opt out with
   `--no-sidebar-sync`.
 

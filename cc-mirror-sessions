@@ -1163,6 +1163,29 @@ def carry_collapsed(sections, state, scope):
     return changed
 
 
+def merge_pin_order(outgoing, incoming):
+    order = [x for x in outgoing if isinstance(x, str)]
+    seen = set(order)
+    for i, item in enumerate(incoming):
+        if not isinstance(item, str) or item in seen:
+            continue
+        prev = next((x for x in reversed(incoming[:i]) if x in seen), None)
+        order.insert(0 if prev is None else order.index(prev) + 1, item)
+        seen.add(item)
+    return order
+
+
+def carry_pin_order(s_state, state):
+    outgoing, incoming = s_state.get("pinnedOrder"), state.get("pinnedOrder")
+    if not isinstance(outgoing, list) or not isinstance(incoming, list):
+        return False
+    order = merge_pin_order(outgoing, incoming)
+    if order == incoming:
+        return False
+    state["pinnedOrder"] = order
+    return True
+
+
 def carry_synced(src, live, out_acct, in_acct, dropped, sections=None):
     if not valid_org(live["org"]) or live["owner"] not in (None, in_acct) or live["quarantine"] == "1":
         return None, None
@@ -1187,7 +1210,8 @@ def carry_synced(src, live, out_acct, in_acct, dropped, sections=None):
     if placement_changed:
         state["routinesSidebarPlacement"] = placement
     order_changed = carry_section_order(sections, state, scope)
-    if mirrored is None and not nav_changed and not placement_changed and not order_changed:
+    pins_changed = carry_pin_order(s_state, state)
+    if mirrored is None and not nav_changed and not placement_changed and not order_changed and not pins_changed:
         return None, None
     state["pendingLegacyGroupMigration"] = None
     return scope, mirrored

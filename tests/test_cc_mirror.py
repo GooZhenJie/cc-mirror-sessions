@@ -802,6 +802,21 @@ def test_sidebar_sync_carries_nav_entries(m, tmp_path):
     assert marker(m, live) == (1, "acctB/orgB")
 
 
+def test_sidebar_sync_carries_pin_order(m, tmp_path):
+    outgoing = ["code:local_old", "code:local_d", "code:local_a", "code:local_b", "code:local_c"]
+    incoming = ["code:local_a", "code:local_x", "code:local_b", "code:local_c", "code:local_d", "cowork:y"]
+    switch, live = group_switch(m, tmp_path, None, None, source_extra={"pinnedOrder": outgoing},
+                                state_extra={"pinnedOrder": incoming})
+    assert run_sidebar(m, tmp_path, switch, live) == 1
+    state, _ = read_groups(m, live)
+    assert state["pinnedOrder"] == ["code:local_old", "code:local_d", "cowork:y", "code:local_a",
+                                    "code:local_x", "code:local_b", "code:local_c"]
+    assert marker(m, live) == (1, "acctB/orgB")
+    size = log_size(live)
+    assert run_sidebar(m, tmp_path, switch, live) == 0
+    assert log_size(live) == size
+
+
 def test_sidebar_sync_needs_the_org_to_mark_an_upload(m, tmp_path):
     switch, live = group_switch(m, tmp_path, SOURCE_GROUPS, EMPTY_GROUPS, source_extra={"navPinnedIds": NAV})
     m.ls_write(str(live / "Local Storage" / "leveldb"), 100, [(m.LS_SYNC_ORG, None)])
