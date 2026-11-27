@@ -328,8 +328,11 @@ Rules:
   are pinned still comes from #1 in "Sidebar pins"; the hydration path that restores the order from
   `dframe-local-slice` only runs when the store has no local pins, so that copy is left to the app.
   The first switch back after a carry usually writes once more (the other account's extra entries), then
-  nothing. Tested with unit tests and `tools/simulate-switch --to RASA --round-trip`; not yet confirmed on
-  a real switch.
+  nothing. Tested with unit tests and `tools/simulate-switch --to RASA --round-trip`. Real switches on
+  2026-11-27 with pin-watch: RAS → Personal → RASA → RAS at 18:47 carried the order each time (marker
+  written, deleted a few seconds after launch); a second round at 18:49–18:50 wrote once more into
+  Personal, then opened RASA and RAS without a marker and all three still listed the same 7 pins in the
+  same order, so the server rows hold it.
 - Nothing is written when the incoming account already matches. Summary item `sidebar-synced N`; opt out with
   `--no-sidebar-sync`.
 
