@@ -268,7 +268,7 @@ def test_quiet_summary_keeps_swivel_format(m, tmp_path, monkeypatch, capsys):
     line = capsys.readouterr().out.strip()
     assert line.startswith("cc-mirror-sessions: added 0,")
     assert line.endswith("state-synced 1, pin-list 0, pin-seeded 0, tasks-synced 0, tasks-sync-failed 0, "
-                         "sidebar-synced 0, pin-marked 0")
+                         "sidebar-synced 0")
 
 
 def make_claude_dir(tmp_path, acct, starred, order=None, running=False):
@@ -1021,55 +1021,3 @@ def test_sidebar_sync_skipped_with_flag(m, tmp_path, monkeypatch, capsys):
     assert "sidebar-synced 1" not in capsys.readouterr().out
     state, _ = read_groups(m, cdir)
     assert state["customGroupsByScope"]["acctB/orgB"] == EMPTY_GROUPS
-
-
-def pin_marker_live(m, tmp_path, ids=("local_a",), **kw):
-    kw.setdefault("owner", "acctB")
-    live = write_group_store(m, tmp_path / "live", "acctB", "orgB", None, **kw)
-    if ids is not None:
-        make_idb(m, live / m.IDB_REL, list(ids))
-    return live
-
-
-def pin_marker(m, cdir):
-    return read_ls(m, cdir, m.LS_PIN_PENDING, m.LS_PIN_PENDING_BASE)
-
-
-def test_pin_marker_written_on_switch(m, tmp_path):
-    live = pin_marker_live(m, tmp_path)
-    assert m.mark_pins_pending(("snap", "acctA", "acctB"), False, claude_dir=str(live)) == 1
-    assert pin_marker(m, live)[m.LS_PIN_PENDING] == (1, "acctB/orgB")
-    assert m.mark_pins_pending(("snap", "acctA", "acctB"), False, claude_dir=str(live)) == 0
-
-
-def test_pin_marker_clears_stored_base(m, tmp_path):
-    live = pin_marker_live(m, tmp_path)
-    ldir = live / "Local Storage" / "leveldb"
-    _, max_seq = m.ls_read(str(ldir), m.LS_GROUP_KEYS)
-    m.ls_append_batch(str(ldir / "000003.log"), max_seq + 1,
-                      [(m.LS_PIN_PENDING_BASE, m.ls_encode({"stamp": "acctB/orgB"}))])
-    assert m.mark_pins_pending(("snap", "acctA", "acctB"), False, claude_dir=str(live)) == 1
-    found = pin_marker(m, live)
-    assert found[m.LS_PIN_PENDING] == (1, "acctB/orgB")
-    assert found[m.LS_PIN_PENDING_BASE] == (0, None)
-
-
-def test_pin_marker_skipped_without_switch_or_pins(m, tmp_path):
-    live = pin_marker_live(m, tmp_path, ids=None)
-    assert m.mark_pins_pending(("snap", "acctA", "acctB"), False, claude_dir=str(live)) == 0
-    assert m.mark_pins_pending(None, False, claude_dir=str(live)) == 0
-    assert pin_marker(m, live)[m.LS_PIN_PENDING] is None
-
-
-def test_pin_marker_respects_owner_and_quarantine(m, tmp_path):
-    other = pin_marker_live(m, tmp_path / "other", owner="acctC")
-    quarantined = pin_marker_live(m, tmp_path / "q", quarantine="1")
-    for live in (other, quarantined):
-        assert m.mark_pins_pending(("snap", "acctA", "acctB"), False, claude_dir=str(live)) == 0
-        assert pin_marker(m, live)[m.LS_PIN_PENDING] is None
-
-
-def test_pin_marker_dry_run_writes_nothing(m, tmp_path):
-    live = pin_marker_live(m, tmp_path)
-    assert m.mark_pins_pending(("snap", "acctA", "acctB"), True, claude_dir=str(live)) == 1
-    assert pin_marker(m, live)[m.LS_PIN_PENDING] is None
