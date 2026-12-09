@@ -84,36 +84,52 @@ copying the whole newest file is wrong — it would overwrite the account-specif
 
 The `--quiet` summary gained trailing `state-synced N`, `pin-list N` and `pin-seeded N` items. Swivel splits the line on commas and
 shows every `name N` part with N > 0, so appending items is safe; renaming or reordering existing
-ones is not.
+ones is not. `pin-seeded` was dropped with the seed step on 2026-12-09 (22ee5bf); Swivel reads each part
+on its own, so a missing item is fine.
 
-### Sidebar pins: where they really live (re-established 2026-10-07)
+### Sidebar pins: where they really live (re-established 2026-12-09)
 
-The sidebar pin state has **three copies plus one ignored flag**. Only the first is read at launch:
+**Since the Claude Desktop update of 2026-12-09 (app 18.57950.1, auto-installed 06:32) the Code
+pins come from `isStarred` in each `local_*.json`.** Evidence from that day:
 
-| # | Store | Location (per account, inside the Claude folder Swivel swaps) | Role |
-|---|---|---|---|
-| 1 | IndexedDB | `IndexedDB/https_claude.ai_0.indexeddb.leveldb`, object store `pin-state`, key `dframe-starred-code`, value `{"state":{"starredIds":[...]},"version":0,"updatedAt":ms}` | **Source of truth.** The renderer hydrates from it at launch |
-| 2 | localStorage | `Local Storage/leveldb`, keys `LSS-persisted.starred-local-code-sessions` (`{"value":[...],"tabId":"","timestamp":ms}`), `LSS-persisted.dframe-local-slice` (`value.pinnedOrder`), `dframe-store` (`state.pinnedOrder`) | Cache, rewritten from #1 about 1.5–6 s after launch. Order lives only here and in #3 |
-| 3 | config | `claude_desktop_config.json` → `preferences.epitaxyPrefs["starred-local-code-sessions"]` and `["dframe-local-slice"].pinnedOrder` | Mirror of #2, rewritten right after it |
-| – | index | `isStarred` in each `local_*.json` | Written on pin, often **not** cleared on unpin; never read for the sidebar |
+- Pinning five sessions through the app (`set_pinned`) set their `isStarred` and showed them under
+  Pinned at once, while the IndexedDB list (#1 below), localStorage and config stayed empty.
+- After a real RASA → RAS → RASA switch (14:36, `pin-watch` running) RAS showed the five pins after
+  launch (owner's screenshot) and RASA's `isStarred` was unchanged after its launch, although within
+  5 s of each launch the app rewrote list #1–#3 to something else (RAS: one old id; RASA: empty).
+- The claude.ai web code cached that day filters and sorts Code sessions on `isStarred`
+  (`shared-100`, `shared-l-p-m-w-8`), and lists `dframe-starred-code` among the stores it syncs with
+  Anthropic's server (the `HP` set in `shared-m-1`, next to `dframe-store`). So the list is a
+  server-synced per-account copy the sidebar no longer reads for Code pins. Not checked: whether
+  anything still reads it.
+
+The copies, with their role before and after that update:
+
+| # | Store | Location (per account, inside the Claude folder Swivel swaps) | Role until 2026-12-08 | Role since 2026-12-09 |
+|---|---|---|---|---|
+| 1 | IndexedDB | `IndexedDB/https_claude.ai_0.indexeddb.leveldb`, object store `pin-state`, key `dframe-starred-code`, value `{"state":{"starredIds":[...]},"version":0,"updatedAt":ms}` | **Source of truth.** The renderer hydrated from it at launch | Not written on pin; replaced by the account's server copy a few seconds after launch |
+| 2 | localStorage | `Local Storage/leveldb`, keys `LSS-persisted.starred-local-code-sessions` (`{"value":[...],"tabId":"","timestamp":ms}`), `LSS-persisted.dframe-local-slice` (`value.pinnedOrder`), `dframe-store` (`state.pinnedOrder`) | Cache, rewritten from #1 about 1.5–6 s after launch. Order lives only here and in #3 | Starred list follows #1; `pinnedOrder` still orders the Pinned section |
+| 3 | config | `claude_desktop_config.json` → `preferences.epitaxyPrefs["starred-local-code-sessions"]` and `["dframe-local-slice"].pinnedOrder` | Mirror of #2, rewritten right after it | Same |
+| – | index | `isStarred` in each `local_*.json` | Written on pin, often not cleared on unpin; never read for the sidebar | **Source of truth for Code pins** |
 
 Swivel snapshots and restores the whole Claude folder per profile except `claude-code-sessions`
 and caches, so #1–#3 are **per account** while the index folders are shared on disk.
 
-Membership is #1; `pinnedOrder` only orders it and may hold stale or non-code entries (normal).
+Until 2026-12-08 membership was #1. `pinnedOrder` only orders the pins and may hold stale or non-code entries (normal).
 The sidebar also applies its own "last activity" filter (`code-sessions-state-activity-days.<acct>`)
 to the Pinned section, so a correct pin can be hidden. Compare data, not the screenshot alone.
 
-#### How the script keeps pins in step (two parts)
+#### How the script keeps pins in step
 
-1. **Seed from the outgoing account** (`outgoing_pin_list` + `seed_starred_from_list`, before
-   step 1). Only when this run is the switch Swivel just made: `Swivel/state.json` was written
-   within `SWIVEL_RUN_WINDOW` (30 s = Swivel's own timeout for this script, `SessionMirror.swift`
-   `defaultTimeout`), Claude is quit, and the saved profile's account differs from the live one.
-   It reads the outgoing account's real list (IndexedDB, else localStorage, else config) from
-   `Swivel/profiles/<previousProfile>/Claude/`, and sets that account's `isStarred` to match.
-   Step 1.6 then propagates the change by change-vs-base. A stale snapshot is never used, because
-   it would undo pins made since. Summary item: `pin-seeded N`.
+1. **`isStarred` flag sync** (step 1.6, change-vs-base like every other synced flag): a pin or
+   unpin in any account's index copy reaches the other accounts' copies. Since 2026-12-09 this alone
+   carries Code pins across accounts. Verified on 2026-12-09: five pins set in RASA were in the
+   Personal, RAS and RASA index copies after the next switch and showed in RAS after launch; Personal's
+   sidebar has not been looked at yet.
+   The former first part, **seeding `isStarred` from the outgoing account's list**
+   (`outgoing_pin_list` + `seed_starred_from_list`, 2026-10-07), was removed in 22ee5bf: after the
+   update the outgoing list was empty or stale, so every switch reset `isStarred` to it and flag sync
+   then cleared the pins of all three accounts (see the 12-09 rows below).
 2. **Write the target account** (`sync_starred_list`, after step 1.6): computes the list from
    `isStarred`, then writes it to all three stores — config (JSON rewrite as before),
    localStorage (`sync_local_storage_pins`) and IndexedDB (`sync_idb_pins`). `pinnedOrder` is
@@ -138,6 +154,8 @@ localStorage path was checked with `classic-level` instead (keys unchanged, valu
 | 09-24 → 10-07 | Config is the source | Script wrote config, app overwrote it from localStorage ~2 s after launch |
 | 10-07 | localStorage + config | Both written and confirmed, app restored the old list ~6 s after launch from **IndexedDB** |
 | 10-07 | All three stores | Works: after launch the app re-saved the synced list itself |
+| 12-09 | Keep seeding `isStarred` from the outgoing list after the app update | The app emptied RASA's list at 13:07; a later switch seeded that empty list into `isStarred` and flag sync cleared every account's pins. Inferred from timestamps, the 13:08 run's summary was overwritten. Seed removed (22ee5bf) |
+| 12-09 | The list is server-synced now, so write it with the `ccd-sync-pending:ccd/dframe-starred-code` upload marker, as `dframe-store` does (3389285) | Never ran: before installing it turned out the sidebar reads `isStarred`, not the list. Reverted in 9f75973 |
 
 The common mistake: verifying that the **write** landed instead of what the app holds **after it
 launches**. "Written" proves nothing here; every wrong turn above had a successful write.
@@ -177,8 +195,8 @@ Local scheduled tasks are split like sessions: the prompt lives once in
 record live per account in `claude-code-sessions/<account>/<org>/scheduled-tasks.json`. The app
 reads that file only at launch and rewrites it from memory, so only a quit app can be written.
 
-On a Swivel switch, `swivel_switch()` (the same freshness, quit-app and outgoing-account checks the
-pin seeding uses) hands the outgoing and incoming account to `sync_scheduled_tasks()`, which loads
+On a Swivel switch, `swivel_switch()` (Swivel's `state.json` written within `SWIVEL_RUN_WINDOW`, 30 s =
+Swivel's own timeout for this script; Claude quit; the saved profile's account differs from the live one) hands the outgoing and incoming account to `sync_scheduled_tasks()`, which loads
 `~/bin/claude-scheduled-tasks-sync` and calls its `switch_sync()`. That copies the outgoing
 account's tasks and last-run records into the incoming account, so whichever account is open runs a
 task and the other one does not run the same slot again. A task is removed from the incoming
@@ -250,7 +268,7 @@ Consequences:
 
 ### Sidebar carry on a switch: groups, nav entries, section order, display settings (2026-11-20)
 
-`sync_sidebar()` runs on a Swivel switch (same `swivel_switch()` checks as pin seeding) and gives the
+`sync_sidebar()` runs on a Swivel switch (same `swivel_switch()` checks as the scheduled task sync) and gives the
 incoming account the outgoing account's:
 
 | Item | Where | On Anthropic's server too? |
@@ -392,7 +410,9 @@ state, and the previous `~/bin/cc-mirror-sessions`).
 Backups: `~/claude-code-sessions.bak-20260924` (index folder plus `cc-mirror-state.json`);
 `~/.claude/backups/pin-stores-20261007-105628/` (both profiles' IndexedDB, localStorage, config
 before the IndexedDB writer was installed); `~/.claude/backups/cc-mirror-sessions.before-pin-seed-20261007`
-(script before the 2026-10-07 changes).
+(script before the 2026-10-07 changes); `~/.claude/backups/pin-stores-20261209-143210/` (live folder and the
+Personal, RAS and RASA snapshots' IndexedDB, localStorage, both config files, every `local_*.json`,
+`cc-mirror-state.json` and the installed script, before the seed step was removed).
 
 ## Safety rules
 
