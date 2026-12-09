@@ -267,7 +267,7 @@ def test_quiet_summary_keeps_swivel_format(m, tmp_path, monkeypatch, capsys):
     run_main(m, monkeypatch)
     line = capsys.readouterr().out.strip()
     assert line.startswith("cc-mirror-sessions: added 0,")
-    assert line.endswith("state-synced 1, pin-list 0, pin-seeded 0, tasks-synced 0, tasks-sync-failed 0, "
+    assert line.endswith("state-synced 1, pin-list 0, tasks-synced 0, tasks-sync-failed 0, "
                          "sidebar-synced 0")
 
 
@@ -368,53 +368,22 @@ def two_account_store(m, tmp_path, monkeypatch, starred):
     return a, b
 
 
-def test_unpin_in_outgoing_list_follows_even_if_index_still_starred(m, tmp_path, monkeypatch):
+def test_switch_with_empty_outgoing_list_keeps_pins(m, tmp_path, monkeypatch):
     a, b = two_account_store(m, tmp_path, monkeypatch, True)
     cdir = make_switch(m, tmp_path, monkeypatch, "acctA", [], "acctB", ["local_s1"])
-    run_main(m, monkeypatch)
-    assert json.loads(a.read_text())["isStarred"] is False
-    assert json.loads(b.read_text())["isStarred"] is False
-    assert prefs_of(cdir)["epitaxyPrefs"]["starred-local-code-sessions"] == []
-
-
-def test_pin_in_outgoing_list_follows_even_if_index_not_starred(m, tmp_path, monkeypatch):
-    a, b = two_account_store(m, tmp_path, monkeypatch, False)
-    cdir = make_switch(m, tmp_path, monkeypatch, "acctA", ["local_s1"], "acctB", [])
     run_main(m, monkeypatch)
     assert json.loads(a.read_text())["isStarred"] is True
     assert json.loads(b.read_text())["isStarred"] is True
     assert prefs_of(cdir)["epitaxyPrefs"]["starred-local-code-sessions"] == ["local_s1"]
 
 
-def test_seed_keeps_index_mtime(m, tmp_path, monkeypatch):
-    a, _ = two_account_store(m, tmp_path, monkeypatch, True)
-    os.utime(a, (1000, 1000))
-    make_switch(m, tmp_path, monkeypatch, "acctA", [], "acctB", ["local_s1"])
+def test_switch_does_not_pin_from_outgoing_list(m, tmp_path, monkeypatch):
+    a, b = two_account_store(m, tmp_path, monkeypatch, False)
+    cdir = make_switch(m, tmp_path, monkeypatch, "acctA", ["local_s1"], "acctB", [])
     run_main(m, monkeypatch)
-    assert os.path.getmtime(a) == 1000
-
-
-def test_seed_ignores_stale_swivel_state(m, tmp_path, monkeypatch):
-    a, b = two_account_store(m, tmp_path, monkeypatch, True)
-    cdir = make_switch(m, tmp_path, monkeypatch, "acctA", [], "acctB", ["local_s1"],
-                       age=m.SWIVEL_RUN_WINDOW + 60)
-    run_main(m, monkeypatch)
-    assert json.loads(a.read_text())["isStarred"] is True
-    assert prefs_of(cdir)["epitaxyPrefs"]["starred-local-code-sessions"] == ["local_s1"]
-
-
-def test_seed_ignores_snapshot_of_live_account(m, tmp_path, monkeypatch):
-    a, _ = two_account_store(m, tmp_path, monkeypatch, True)
-    make_switch(m, tmp_path, monkeypatch, "acctB", [], "acctB", ["local_s1"])
-    run_main(m, monkeypatch)
-    assert json.loads(a.read_text())["isStarred"] is True
-
-
-def test_seed_skipped_with_no_flag_sync(m, tmp_path, monkeypatch):
-    a, _ = two_account_store(m, tmp_path, monkeypatch, True)
-    make_switch(m, tmp_path, monkeypatch, "acctA", [], "acctB", ["local_s1"])
-    run_main(m, monkeypatch, argv=("--quiet", "--no-flag-sync"))
-    assert json.loads(a.read_text())["isStarred"] is True
+    assert json.loads(a.read_text())["isStarred"] is False
+    assert json.loads(b.read_text())["isStarred"] is False
+    assert prefs_of(cdir)["epitaxyPrefs"]["starred-local-code-sessions"] == []
 
 
 def make_ls(ldir, starred=None, order=None, store_order=None):
@@ -503,18 +472,6 @@ def test_local_storage_only_drift_is_repaired(m, tmp_path, monkeypatch):
     assert m.ls_pin_list(str(ldir)) == ["local_s1"]
 
 
-def test_outgoing_list_prefers_local_storage(m, tmp_path, monkeypatch):
-    a, b = two_account_store(m, tmp_path, monkeypatch, False)
-    make_switch(m, tmp_path, monkeypatch, "acctA", [], "acctB", [])
-    snap_ls = tmp_path / "swivel" / "profiles" / "Prev" / "Claude" / "Local Storage" / "leveldb"
-    make_ls(snap_ls)
-    m.ls_append_batch(str(snap_ls / "000003.log"), 1,
-                      [(m.LS_STARRED, m.ls_encode({"value": ["local_s1"], "tabId": "", "timestamp": 1}))])
-    run_main(m, monkeypatch)
-    assert json.loads(a.read_text())["isStarred"] is True
-    assert json.loads(b.read_text())["isStarred"] is True
-
-
 IDB_PREFIX = b"\x05\xff\x15\xfe" + b"\x00" * 12 + b"\xff\x10"
 
 
@@ -554,17 +511,6 @@ def test_pin_list_also_written_to_indexeddb(m, tmp_path, monkeypatch):
     assert m.idb_pin_list(str(cdir / m.IDB_REL)) == ["local_s1"]
 
 
-def test_outgoing_list_prefers_indexeddb(m, tmp_path, monkeypatch):
-    a, b = two_account_store(m, tmp_path, monkeypatch, False)
-    make_switch(m, tmp_path, monkeypatch, "acctA", [], "acctB", [])
-    snap = tmp_path / "swivel" / "profiles" / "Prev" / "Claude"
-    make_ls(snap / "Local Storage" / "leveldb")
-    make_idb(m, snap / m.IDB_REL, ["local_s1"])
-    run_main(m, monkeypatch)
-    assert json.loads(a.read_text())["isStarred"] is True
-    assert json.loads(b.read_text())["isStarred"] is True
-
-
 def fake_task_sync(tmp_path, monkeypatch, m, body):
     script = tmp_path / "claude-scheduled-tasks-sync"
     script.write_text(body)
@@ -593,8 +539,8 @@ def test_task_sync_failure_is_reported_and_pins_still_sync(m, tmp_path, monkeypa
     capsys.readouterr()
     run_main(m, monkeypatch)
     assert "tasks-synced 0, tasks-sync-failed 1" in capsys.readouterr().out
-    assert json.loads(b.read_text())["isStarred"] is False
-    assert prefs_of(cdir)["epitaxyPrefs"]["starred-local-code-sessions"] == []
+    assert json.loads(b.read_text())["isStarred"] is True
+    assert prefs_of(cdir)["epitaxyPrefs"]["starred-local-code-sessions"] == ["local_s1"]
 
 
 def test_task_sync_skipped_without_fresh_switch(m, tmp_path, monkeypatch):

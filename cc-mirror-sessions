@@ -864,23 +864,6 @@ def swivel_switch(now=None):
     return snap, acct, live
 
 
-def outgoing_pin_list(now=None):
-    switch = swivel_switch(now)
-    if not switch:
-        return None
-    snap, acct, _ = switch
-    try:
-        starred = app_pin_list(snap)
-        if starred is None:
-            with open(os.path.join(snap, "claude_desktop_config.json"), encoding="utf-8") as f:
-                starred = json.load(f)["preferences"]["epitaxyPrefs"].get(STARRED_PREF)
-    except Exception:
-        return None
-    if not isinstance(starred, list):
-        return None
-    return acct, {x for x in starred if isinstance(x, str)}
-
-
 def sync_scheduled_tasks(switch, dry_run):
     if not switch or not switch[2] or not os.path.isfile(TASK_SYNC_SCRIPT):
         return 0, 0
@@ -1306,32 +1289,6 @@ def sync_sidebar(switch, dry_run, claude_dir=None, state_path=None, now_ms=None)
     return 1 if written else 0
 
 
-def seed_starred_from_list(folder_files, folders, acct, starred, dry_run):
-    seeded = 0
-    for a, _, path in folders:
-        if a != acct:
-            continue
-        for fn, d in folder_files[path].items():
-            want = fn[:-5] in starred
-            if bool(d.get("isStarred")) == want:
-                continue
-            d["isStarred"] = want
-            seeded += 1
-            if dry_run:
-                continue
-            fp = os.path.join(path, fn)
-            try:
-                mt = os.path.getmtime(fp)
-                tmp = fp + ".tmp-pinseed"
-                with open(tmp, "w") as f:
-                    json.dump(d, f, separators=(",", ":"), ensure_ascii=False)
-                os.replace(tmp, fp)
-                os.utime(fp, (mt, mt))
-            except OSError:
-                continue
-    return seeded
-
-
 def main():
     ap = argparse.ArgumentParser(description="Unify Claude Code sidebars across accounts.")
     ap.add_argument("--list", action="store_true")
@@ -1417,12 +1374,6 @@ def main():
                 clis.add(cli)
         folder_files[path] = files
         folder_clis[path] = clis
-
-    seeded = 0
-    if not args.no_flag_sync:
-        outgoing = outgoing_pin_list()
-        if outgoing:
-            seeded = seed_starred_from_list(folder_files, folders, outgoing[0], outgoing[1], args.dry_run)
 
     tasks_synced = tasks_failed = 0
     if not args.no_task_sync:
@@ -1671,11 +1622,11 @@ def main():
     verb = "Would" if args.dry_run else ""
     summary = (f"added {added}, repaired {fixed}, revived {revived}, pruned {pruned}, "
                f"flag-synced {flag_synced}, retitled {retitled}, t-retitled {t_retitled}, "
-               f"state-synced {state_synced}, pin-list {pin_list}, pin-seeded {seeded}, "
+               f"state-synced {state_synced}, pin-list {pin_list}, "
                f"tasks-synced {tasks_synced}, tasks-sync-failed {tasks_failed}, sidebar-synced {sidebar_synced}")
     if args.quiet:
         if (added or fixed or pruned or revived or flag_synced or retitled or t_retitled or state_synced
-                or pin_list or seeded or tasks_synced or tasks_failed or sidebar_synced):
+                or pin_list or tasks_synced or tasks_failed or sidebar_synced):
             print(f"cc-mirror-sessions: {summary}")
     else:
         print(f"\n{(verb + ' ') if verb else ''}{'add/repair/prune' if verb else 'Done'}: {summary}\n")
