@@ -407,8 +407,7 @@ state, and the previous `~/bin/cc-mirror-sessions`).
 7. Verification is a real round-trip switch with `pin-watch` running: the values must still be the
    synced ones after each app launch, not just after the script.
 
-Backups: `~/claude-code-sessions.bak-20260924` (index folder plus `cc-mirror-state.json`);
-`~/.claude/backups/pin-stores-20261007-105628/` (both profiles' IndexedDB, localStorage, config
+Backups: `~/.claude/backups/pin-stores-20261007-105628/` (both profiles' IndexedDB, localStorage, config
 before the IndexedDB writer was installed); `~/.claude/backups/cc-mirror-sessions.before-pin-seed-20261007`
 (script before the 2026-10-07 changes); `~/.claude/backups/pin-stores-20261209-143210/` (live folder and the
 Personal, RAS and RASA snapshots' IndexedDB, localStorage, both config files, every `local_*.json`,
@@ -418,7 +417,8 @@ Personal, RAS and RASA snapshots' IndexedDB, localStorage, both config files, ev
 
 - **Never pass `--prune`** unless the owner asks for it in that same request. It is the only mode
   that deletes, and the default run deletes nothing.
-- A backup of the index directory exists at `~/claude-code-sessions.bak-20260921`. To restore: quit
+- A backup of the index directory exists at
+  `~/.claude/backups/pin-stores-20261209-143210/claude-code-sessions`. To restore: quit
   Claude Desktop, then copy it back over
   `~/Library/Application Support/Claude/claude-code-sessions`.
 - Claude Desktop reads the index **only at launch or on account switch**. Changes are invisible until
